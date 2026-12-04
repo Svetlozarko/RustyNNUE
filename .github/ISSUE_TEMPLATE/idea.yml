@@ -1,0 +1,25 @@
+name: Idea or feature
+description: A search or evaluation idea, a UCI option, a tool or a documentation change
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What should change, and why.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and source
+      description: |
+        For strength ideas: games you played (time control, number of games, Elo with error
+        bars), and where the idea comes from (an engine, a paper, a commit).
+  - type: checkboxes
+    id: human
+    attributes:
+      label: Human in the middle
+      options:
+        - label: I wrote this issue myself (AI tools may have helped with the idea, not with posting it).
+          required: true

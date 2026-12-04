@@ -1,0 +1,28 @@
+[package]
+name = "rusty"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+shakmaty = "0.27"
+shakmaty-syzygy = "0.25"
+rand = "0.9"
+rayon = "1.10"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+[features]
+net512 = []   # 2x512 feature transformer (HIDDEN_SIZE = 512); network files are not interchangeable
+net768 = []   # 2x768 feature transformer (HIDDEN_SIZE = 768)
+net1536 = []  # 2x1536 feature transformer (HIDDEN_SIZE = 1536)
+no_pext = []  # use magic bitboards even when BMI2 / PEXT is available (portable-path testing)
+embed = []    # release builds: carry the network named by RUSTY_EMBED_NET (build-time env) inside the executable
+
+[[bin]]
+name = "rusty"
+path = "src/main.rs"
+

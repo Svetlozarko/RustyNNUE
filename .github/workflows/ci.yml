@@ -1,0 +1,82 @@
+# Clippy, the release test matrix and the bench signature on Linux and Windows.
+# The four Syzygy-dependent tests need the 3-5 man tables, which are not in the repository: CI
+# skips them unless the runner environment sets RUSTY_SYZYGY (a directory with the tables).
+name: CI
+
+on:
+  push:
+  pull_request:
+  # Manual runs from the Actions tab ("Run workflow").
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Tests that need the 3-5 man Syzygy tables (see TESTING.md).
+  SYZYGY_TESTS: >-
+    --skip syzygy_results_respect_the_fifty_move_clock
+    --skip rescore_is_deterministic_resumable_and_keeps_labels
+    --skip root_tb_ranking_respects_its_deadline
+    --skip syzygy_memory_maps_read_what_system_calls_read
+
+jobs:
+  clippy:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        features: ["", net512, net768, net1536, no_pext]
+        cpu: [portable, native]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        shell: bash
+        run: rustup update stable && rustup default stable && rustup component add clippy
+      - name: Clippy (zero warnings)
+        shell: bash
+        run: |
+          if [ "${{ matrix.cpu }}" = native ]; then export RUSTFLAGS="-C target-cpu=native"; fi
+          FEAT=(); if [ -n "${{ matrix.features }}" ]; then FEAT=(--features "${{ matrix.features }}"); fi
+          cargo clippy --release --all-targets "${FEAT[@]}" -- -D warnings
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        features: ["", net512, net768, net1536, no_pext]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        shell: bash
+        run: rustup update stable && rustup default stable
+      - name: Release tests
+        shell: bash
+        run: |
+          FEAT=(); if [ -n "${{ matrix.features }}" ]; then FEAT=(--features "${{ matrix.features }}"); fi
+          SKIP=""; if [ -z "${RUSTY_SYZYGY:-}" ]; then SKIP="$SYZYGY_TESTS"; fi
+          # shellcheck disable=SC2086 # SKIP is a list of test-harness arguments
+          cargo test --release "${FEAT[@]}" -- $SKIP
+
+  bench-signature:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        shell: bash
+        run: rustup update stable && rustup default stable
+      - name: Bench signature (classical evaluation) matches scripts/bench_signature.txt
+        shell: bash
+        run: |
+          cargo build --release
+          BIN="$PWD/target/release/rusty"
+          WORK=$(mktemp -d)
+          GOT=$(cd "$WORK" && "$BIN" bench | sed -n 's/^Nodes searched: //p')
+          WANT=$(tr -d '[:space:]' < scripts/bench_signature.txt)
+          echo "bench signature: got $GOT, expected $WANT"
+          [ "$GOT" = "$WANT" ]

@@ -1,0 +1,46 @@
+# Build output
+target/
+target-*/
+tools/winprof/target/
+dist/
+
+# Tablebases, networks, books, training data and game records (large, generated or downloaded)
+syzygy/
+*.bin
+*.binpack
+*.data
+*.nnue
+*.raw
+*.epd
+*.pgn
+*.ckpt
+*.ckpt.tmp
+*.tmp
+
+# Profile-guided optimisation and profiler output
+*.profraw
+*.profdata
+prof*.txt
+
+# Logs and scratch files
+*.log
+STOP
+STOP_LOOP
+logs/
+*.runner.json
+*.bin.done
+brain.bin.bak-*
+
+# fastchess binary and its resume file in the repository root
+/fastchess.exe
+/config.json
+training_data*.txt
+
+# Personal study notes (kept out of the repository)
+ARCHITECTURE_GUIDE.md
+
+# Opponent engines for rating gauntlets (downloaded release builds)
+opponents/
+
+# Raw research notes behind reports/ (sources, kept locally)
+research_notes/

@@ -1,0 +1,14 @@
+[package]
+name = "winprof"
+version = "0.1.0"
+edition = "2021"
+description = "Optional user-mode sampling profiler for Windows (no admin rights); not part of the engine build"
+
+# A standalone package next to the engine, not a workspace member: `cargo build` in the
+# repository root never builds it.
+[workspace]
+
+[dependencies]
+
+[profile.release]
+opt-level = 2

@@ -1,0 +1,4 @@
+# Shell scripts and CI files must keep LF line endings on every platform (bash rejects
+# CR LF); everything else follows the local setting.
+*.sh text eol=lf
+*.yml text eol=lf
