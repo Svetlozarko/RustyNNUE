@@ -305,11 +305,25 @@ impl Board {
 
     #[inline(always)]
     pub(crate) fn set_ep_if_capturable(&mut self, ep_sq: usize) {
-        // ep is recorded only if a pawn of the (new) side to move could capture onto it.
+        // ep is recorded only if a pawn of the (new) side to move could legally capture onto it:
+        // a pinned capturer must not expose its king, and the captured pawn leaves the board, so
+        // it cannot attack the king after the capture. A hashed ep right with no legal move behind
+        // it would split the keys of otherwise identical positions and hide repetitions (#21).
         let stm = self.stm;
-        if PAWN_ATT[1 - stm][ep_sq] & self.bb(stm, PAWN) != 0 {
-            self.ep = ep_sq as u8;
-            self.h.key ^= ZOB.ep[ep_sq & 7];
+        let mut att = PAWN_ATT[1 - stm][ep_sq] & self.bb(stm, PAWN);
+        if att == 0 {
+            return;
+        }
+        let k = self.king_sq(stm);
+        let enemies = self.occ[1 - stm] ^ bit(ep_sq ^ 8);
+        while att != 0 {
+            let from = pop_lsb(&mut att);
+            let occ = self.occ[2] ^ bit(from) ^ bit(ep_sq) ^ bit(ep_sq ^ 8);
+            if self.attackers_to(k, occ) & enemies == 0 {
+                self.ep = ep_sq as u8;
+                self.h.key ^= ZOB.ep[ep_sq & 7];
+                return;
+            }
         }
     }
 
