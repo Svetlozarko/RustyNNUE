@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Fixes go into the `main` branch and the next release. Only the latest release (currently 6.9)
+Fixes go into the `main` branch and the next release. Only the latest release (currently 7.0)
 is supported.
 
 ## What counts as a security problem

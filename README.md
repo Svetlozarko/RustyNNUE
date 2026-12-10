@@ -26,33 +26,38 @@ ratings and are converted to the CCRL 40/15 scale.
 
 | Network     | Games | CCRL 40/15 estimate      | Plain fit          |
 |:------------|------:|:-------------------------|:-------------------|
-| `net7rwx`   | 1,944 | **3520** (3513–3529)     | 3567 (3557–3576)   |
+| `net8`      | 1,296 | **3572** (3558–3593)     | 3635 (3621–3647)   |
+| `net7rwx`   | 1,944 | 3520 (3513–3529)         | 3567 (3557–3576)   |
 | `net7r`     | 1,331 | 3514 (3504–3527)         | 3552 (3541–3565)   |
 | `net4`      |   648 | 3428 (3417–3437)         | 3417 (3398–3436)   |
 | `net2`      |   634 | 3326                     | 3313 (3293–3331)   |
 
-Ranges are 95 % intervals. Results of `net7rwx` against each opponent (216 games each):
+Ranges are 95 % intervals. Results of `net8` against each opponent (144 games each):
 
 | Opponent         | CCRL 40/15 | Wins | Draws | Losses | Score  |
 |:-----------------|-----------:|-----:|------:|-------:|-------:|
-| Velvet 8.1.1     | 3530       |   16 |   151 |     49 | 42.4 % |
-| Koivisto 9.0     | 3522       |   36 |   129 |     51 | 46.5 % |
-| Igel 3.5.0       | 3520       |   63 |   125 |     28 | 58.1 % |
-| Berserk 8.5.1    | 3486       |   61 |   136 |     19 | 59.7 % |
-| Black Marlin 8.0 | 3436       |   87 |   108 |     21 | 65.3 % |
-| Seer 2.4.0       | 3396       |  131 |    81 |      4 | 79.4 % |
-| Igel 3.0.5       | 3391       |  136 |    75 |      5 | 80.3 % |
-| Ethereal 12.75   | 3375       |  139 |    75 |      2 | 81.7 % |
-| Xiphos 0.6       | 3301       |  168 |    46 |      2 | 88.4 % |
+| Velvet 8.1.1     | 3530       |   26 |   108 |     10 | 55.6 % |
+| Koivisto 9.0     | 3522       |   33 |    99 |     12 | 57.3 % |
+| Igel 3.5.0       | 3520       |   72 |    65 |      7 | 72.6 % |
+| Berserk 8.5.1    | 3486       |   50 |    89 |      5 | 65.6 % |
+| Black Marlin 8.0 | 3436       |   72 |    67 |      5 | 73.3 % |
+| Seer 2.4.0       | 3396       |  100 |    44 |      0 | 84.7 % |
+| Igel 3.0.5       | 3391       |  106 |    37 |      1 | 86.5 % |
+| Ethereal 12.75   | 3375       |  104 |    38 |      2 | 85.4 % |
+| Xiphos 0.6       | 3301       |  122 |    18 |      4 | 91.0 % |
 
-RustyNNUE 6.9 ships with `net7L`, which scored +41.6 ± 6.6 Elo against `net7rwx` in 2,800 games
-at 20+0.2 seconds. It has not played its own gauntlet yet.
+Five of these games were lost on time (one by RustyNNUE, four by its opponents); the rating fit
+leaves them out.
+
+RustyNNUE 7.0 ships with `net8`. In 2,000 games at 20+0.2 seconds it scored +54.1 ± 7.8 Elo
+against `net7L`, the network of RustyNNUE 6.9, which had scored +41.6 ± 6.6 against `net7rwx`.
 
 ### Testing conditions
 
-- **Hardware:** a Google Cloud Tau T2D virtual machine with 16 AMD EPYC cores, 15 games at a
-  time, one thread per engine. The `net2` and `net4` games ran on a laptop with an AMD Ryzen 7
-  5800H, 7 games at a time (`net2` against a slightly different set of eight opponents).
+- **Hardware:** `net8`, `net4` and `net2` played on a laptop with an AMD Ryzen 7 5800H (8 cores),
+  8 games at a time for `net8` and 7 for the others (`net2` against a slightly different set of
+  eight opponents). `net7rwx` and `net7r` played on a Google Cloud Tau T2D virtual machine with
+  16 AMD EPYC cores, 15 games at a time. One thread per engine in every gauntlet.
 - **Games:** [fastchess](https://github.com/Disservin/fastchess) gauntlet at 40 moves in 20
   seconds (repeating), 64 MB hash, 5-man Syzygy tablebases, balanced openings (within 50 cp)
   played with both colours, PGO builds of RustyNNUE and the official release versions of the
@@ -113,7 +118,7 @@ RustyNNUE is a UCI engine and is meant to be used with a chess GUI such as
 [En Croissant](https://encroissant.org) or [Nibbler](https://github.com/rooklift/nibbler).
 
 > [!NOTE]
-> The networks are not stored in the repository (about 340 MB each): download `net7l.bin` from
+> The networks are not stored in the repository (about 340 MB each): download `net8.bin` from
 > the [latest release](https://github.com/Svetlozarko/RustyNNUE/releases/latest). Without a
 > network, the engine plays with its classical evaluation. Load one with the `EvalFile` option,
 > or embed it at build time with `--features embed` and `RUSTY_EMBED_NET=<net.bin>`.
@@ -171,7 +176,7 @@ networks for future versions of the engine.
 
 ## Acknowledgements
 
-- [Leela Chess Zero](https://lczero.org): the network `net7L` was trained in part on positions
+- [Leela Chess Zero](https://lczero.org): the networks `net8` and `net7L` were trained in part on positions
   from the [Leela Chess Zero training data](https://storage.lczero.org/files/training_data/),
   which is made available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/)
   (individual contents under the [Database Contents License 1.0](https://opendatacommons.org/licenses/dbcl/1-0/)).

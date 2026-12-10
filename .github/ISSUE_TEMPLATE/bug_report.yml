@@ -12,7 +12,7 @@ body:
     attributes:
       label: Version and build
       description: The `id name` line and the executable or build you used.
-      placeholder: RustyNNUE 6.9, rusty-6.9-x86-64-v3.exe
+      placeholder: RustyNNUE 7.0, rusty-7.0-x86-64-v3.exe
     validations:
       required: true
   - type: input
