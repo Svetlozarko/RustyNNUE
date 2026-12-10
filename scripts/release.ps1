@@ -21,8 +21,9 @@
 # The network is embedded by default (`--features embed`, RUSTY_EMBED_NET): every executable
 # carries it, so a GUI or rating list that starts it anywhere plays with the net (without it the
 # engine would fall back to the classical evaluation and be rated hundreds of points low);
-# brain.bin is then not packaged. -NoEmbed packages brain.bin beside the executables instead
-# (-Embed is kept for old command lines and does nothing).
+# brain.bin is then not packaged, and the default EvalFile (brain.bin) means the embedded network:
+# no brain.bin file is read, so a stray one can't replace it. -NoEmbed packages brain.bin beside
+# the executables instead (-Embed is kept for old command lines and does nothing).
 #
 # A package for testers needs a released version (no "-dev" in the UCI id) and a licence file
 # (COPYING or LICENSE in the repository root: the shakmaty crates are GPL-3.0+, so the binaries
@@ -33,7 +34,7 @@
 # -Test packages a rehearsal without these checks (and without a net if -Net is not given).
 #
 # An embedded net replaces the classical fallback, so instead of the classical
-# signature the bench in an empty directory must equal the bench with the net file beside it.
+# signature the bench in an empty directory must equal the bench with the net file (net=<file>).
 #
 # Profile-guided builds by default: each variant is first built instrumented, profiled in an
 # empty directory (`bench`, then `speedtest` with -Net) and rebuilt with the merged profile.
@@ -69,13 +70,14 @@ function Invoke-Checked([scriptblock]$Block) {
     if ($LASTEXITCODE -ne 0) { throw "command failed with exit code $LASTEXITCODE" }
 }
 function Get-BenchNodes([string]$Exe, [string]$NetFile) {
-    # Bench in a fresh directory: classical without a net, or with a copy of it as brain.bin.
+    # Bench in a fresh directory: the default network (embedded, or classical without one), or
+    # the given network file (`bench net=<file>`).
     $dir = Join-Path ([System.IO.Path]::GetTempPath()) ("rusty_rel_" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Force $dir | Out-Null
     try {
-        if ($NetFile) { Copy-Item $NetFile (Join-Path $dir "brain.bin") }
+        $benchArgs = @("bench"); if ($NetFile) { $benchArgs += "net=$NetFile" }
         Push-Location $dir
-        try { $line = (& $Exe bench 2>&1 | Select-String "Nodes searched").Line } finally { Pop-Location }
+        try { $line = (& $Exe @benchArgs 2>&1 | Select-String "Nodes searched").Line } finally { Pop-Location }
     } finally {
         Remove-Item -Recurse -Force $dir
     }
@@ -204,8 +206,8 @@ if ($git -and (Test-Path ".git")) {
     Compress-Archive -Path $items -DestinationPath $srcZip
 }
 $netLines = if ($Embed) {
-    @("The network is inside each executable; a brain.bin next to it (or the EvalFile option)",
-        "replaces it.")
+    @("The network is inside each executable. The EvalFile option loads another network file;",
+        "if that file can't be loaded, the embedded network stays in use.")
 } else {
     @("brain.bin is the network. Keep it next to the executable (or set the EvalFile option);",
         "without it the engine plays with its classical evaluation.")

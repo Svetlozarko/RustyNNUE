@@ -323,35 +323,54 @@ fn resolve_data_path(name: &str) -> String {
 }
 
 /// The network a release build carries inside the executable (`--features embed`: the file
-/// named by the RUSTY_EMBED_NET environment variable at build time), used when `EvalFile` is
-/// the default and no such file is found. Rating lists then never run a release without its net.
+/// named by the RUSTY_EMBED_NET environment variable at build time). Rating lists then never run
+/// a release without its net.
 #[cfg(feature = "embed")]
 static EMBEDDED_NET: &[u8] = include_bytes!(env!("RUSTY_EMBED_NET"));
 #[cfg(not(feature = "embed"))]
 static EMBEDDED_NET: &[u8] = &[];
 
 fn load_evaluator(eval_file: &str) -> (Option<NeuralNet>, Evaluator) {
-    let path = resolve_data_path(eval_file);
-    if Path::new(&path).exists() {
-        match NeuralNet::load(&path) {
-            Ok(net) => {
-                let q = QuantizedNet::from_f32(&net);
-                println!("info string loaded {} ({}{}, {} kernels)", path, net.arch.describe(), net.eval_k_note(), simd_description());
-                return (Some(net), Evaluator::Nnue(Arc::new(q)));
+    load_evaluator_from(eval_file, EMBEDDED_NET)
+}
+
+/// The evaluator `EvalFile` names, with `embedded` the network inside the executable (empty in
+/// builds without one). With an embedded network the default name (`brain.bin`) means that
+/// network and no file is read for it, so a stray or broken `brain.bin` in the working folder or
+/// next to the executable can't replace it (#1, #2); any other name is loaded from its file, and
+/// if that fails the embedded network stays in use. Without one, `brain.bin` (or the given file)
+/// is loaded, and the engine falls back to the classical evaluation when it can't be.
+fn load_evaluator_from(eval_file: &str, embedded: &[u8]) -> (Option<NeuralNet>, Evaluator) {
+    let has_embedded = !embedded.is_empty();
+    if !has_embedded || eval_file != DEFAULT_EVAL_FILE {
+        let path = resolve_data_path(eval_file);
+        if !Path::new(&path).exists() {
+            if has_embedded {
+                println!("info string no {} found", eval_file);
+            } else {
+                println!("info string no {} found — classical evaluation (run datagen + train)", eval_file);
             }
-            Err(e) => println!("info string {} not used: {}", path, e),
+        } else {
+            match NeuralNet::load(&path) {
+                Ok(net) => {
+                    let q = QuantizedNet::from_f32(&net);
+                    println!("info string loaded {} ({}{}, {} kernels)", path, net.arch.describe(), net.eval_k_note(), simd_description());
+                    return (Some(net), Evaluator::Nnue(Arc::new(q)));
+                }
+                Err(e) if has_embedded => println!("info string {} not used: {}", path, e),
+                Err(e) => println!("info string {} not used: {} — no network, classical evaluation", path, e),
+            }
         }
-    } else if eval_file == DEFAULT_EVAL_FILE && !EMBEDDED_NET.is_empty() {
-        match NeuralNet::from_bytes(EMBEDDED_NET, "the embedded network") {
+    }
+    if has_embedded {
+        match NeuralNet::from_bytes(embedded, "the embedded network") {
             Ok(net) => {
                 let q = QuantizedNet::from_f32(&net);
                 println!("info string using the embedded network ({}{}, {} kernels)", net.arch.describe(), net.eval_k_note(), simd_description());
                 return (Some(net), Evaluator::Nnue(Arc::new(q)));
             }
-            Err(e) => println!("info string the embedded network is not usable: {}", e),
+            Err(e) => println!("info string the embedded network is not usable: {} — classical evaluation", e),
         }
-    } else {
-        println!("info string no {} found — classical evaluation (run datagen + train)", eval_file);
     }
     let (params, tuned) = ClassicalParams::load_or_default(CLASSICAL_PARAMS_FILE);
     if tuned {
@@ -1178,7 +1197,18 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("bench") => {
             let depth = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(BENCH_DEPTH);
-            let (_, evaluator) = load_evaluator(DEFAULT_EVAL_FILE);
+            // net=<file> benches that network file instead of the default one (the release script
+            // checks this way that the embedded network is the file it was built from).
+            let evaluator = match args.iter().find_map(|a| a.strip_prefix("net=")) {
+                Some(f) => match NeuralNet::load(f) {
+                    Ok(n) => Evaluator::Nnue(Arc::new(QuantizedNet::from_f32(&n))),
+                    Err(e) => {
+                        println!("info string bench: {}", e);
+                        std::process::exit(1);
+                    }
+                },
+                None => load_evaluator(DEFAULT_EVAL_FILE).1,
+            };
             let p = SearchParams::default();
             run_bench(depth, &Arc::new(TranspositionTable::with_layout(16, p.tt_compact != 0)), &evaluator, &Tunables::defaults());
             return;
@@ -1504,6 +1534,37 @@ mod tests {
             let m = Mv(raw);
             assert_eq!(b.is_pseudo_legal(m), generated.contains(&raw), "{}", m.to_uci());
         }
+    }
+
+    /// Which network EvalFile ends up with (#1, #2): with an embedded network the default name is
+    /// that network even when a brain.bin is in the working folder (the repository root holds one
+    /// in development checkouts), another file replaces it only when it loads, and a missing or
+    /// broken file keeps it; without one, a broken or missing file means the classical evaluation.
+    #[test]
+    fn evalfile_embedded_network_and_fallbacks() {
+        let dir = std::env::temp_dir().join(format!("rusty_evalfile_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (pa, pb) = (dir.join("a.bin"), dir.join("b.bin"));
+        NeuralNet::new_random().save(&pa.to_string_lossy()).unwrap();
+        let mut other = NeuralNet::new_random(); // new_random is seeded: change one weight
+        other.tensors_mut()[0][0] += 0.25;
+        other.save(&pb.to_string_lossy()).unwrap();
+        // compared as stored: what the engine reads back from each file
+        let (a, b) = (NeuralNet::load(&pa.to_string_lossy()).unwrap(), NeuralNet::load(&pb.to_string_lossy()).unwrap());
+        assert!(a.tensors() != b.tensors());
+        let embedded = fs::read(&pa).unwrap();
+        let broken = dir.join("broken.bin");
+        fs::write(&broken, b"not a network").unwrap();
+        let (pb, broken, missing) = (pb.to_string_lossy().to_string(), broken.to_string_lossy().to_string(), dir.join("missing.bin").to_string_lossy().to_string());
+        let net = |file: &str, emb: &[u8]| load_evaluator_from(file, emb).0.map(|n| n.tensors().map(|t| t.clone()));
+        let (ta, tb) = (Some(a.tensors().map(|t| t.clone())), Some(b.tensors().map(|t| t.clone())));
+        assert!(net(DEFAULT_EVAL_FILE, &embedded) == ta, "default name: the embedded network");
+        assert!(net(&pb, &embedded) == tb, "another valid file replaces it");
+        assert!(net(&broken, &embedded) == ta, "a broken file keeps the embedded network");
+        assert!(net(&missing, &embedded) == ta, "a missing file keeps the embedded network");
+        assert!(net(&pb, &[]) == tb, "without an embedded network the file is loaded");
+        assert!(net(&broken, &[]).is_none() && net(&missing, &[]).is_none(), "without one, a broken or missing file is classical");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

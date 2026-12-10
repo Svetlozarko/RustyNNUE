@@ -49,7 +49,7 @@ Ranges are 95 % intervals. Results of `net8` against each opponent (144 games ea
 Five of these games were lost on time (one by RustyNNUE, four by its opponents); the rating fit
 leaves them out.
 
-RustyNNUE 7.0 ships with `net8`. In 2,000 games at 20+0.2 seconds it scored +54.1 ± 7.8 Elo
+RustyNNUE 7.0.1 ships with `net8`. In 2,000 games at 20+0.2 seconds it scored +54.1 ± 7.8 Elo
 against `net7L`, the network of RustyNNUE 6.9, which had scored +41.6 ± 6.6 against `net7rwx`.
 
 ### Testing conditions
@@ -134,7 +134,7 @@ RustyNNUE is a UCI engine and is meant to be used with a chess GUI such as
 | `Move Overhead`  | `40`        | Time in milliseconds reserved for GUI and network delays [0–5000] |
 | `Clear Hash`     |             | Clear the transposition table                                     |
 | `SyzygyPath`     | `syzygy`    | Path to the Syzygy tablebase files                                |
-| `EvalFile`       | `brain.bin` | Path to the network file                                          |
+| `EvalFile`       | `brain.bin` | Path to the network file; in the release builds the default is the embedded network, and a file that can't be loaded leaves it in use |
 | `OwnBook`        | `false`     | Play from the Polyglot book in `BookFile`                         |
 | `BookFile`       | `book.bin`  | Path to the Polyglot opening book                                 |
 | `ThreadSpread`   | `false`     | Place search threads on separate physical cores first (Windows)   |

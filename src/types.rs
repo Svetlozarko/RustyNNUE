@@ -7,7 +7,7 @@ use crate::*;
 // CORE CONSTANTS
 // ==========================================
 
-pub(crate) const ENGINE_NAME: &str = "RustyNNUE 7.0";
+pub(crate) const ENGINE_NAME: &str = "RustyNNUE 7.0.1";
 
 pub(crate) const MAX_PLY: usize = 128;
 pub(crate) const STACK_SIZE: usize = MAX_PLY + 8;

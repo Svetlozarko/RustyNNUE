@@ -142,7 +142,7 @@ checks and recaptures grow the trees: the net2 bench rises 36 %.
 
 | Command | Purpose |
 |---|---|
-| `bench [depth]` | OpenBench bench (`Nodes searched:` / `Nodes/second:`), default depth 12 |
+| `bench [depth] [net=<file>]` | OpenBench bench (`Nodes searched:` / `Nodes/second:`), default depth 12; `net=` benches that network file instead of the default network (command line only) |
 | `speedtest ...` | see section 1 |
 | `smpbench [depth] [threads...] [hash=MB] [from=D] [fens=file]` | Lazy SMP scaling, see section 7 (default `14 1 4 8 16`, from depth - 2, 256 MB, six built-in middlegames) |
 | `spsa [group]` | OpenBench SPSA lines (`name, int, default, min, max, step, 0.002`), paste-ready |
