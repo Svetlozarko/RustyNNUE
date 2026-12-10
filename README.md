@@ -10,7 +10,6 @@
   [![License: GPL v3](https://img.shields.io/badge/License-GPL_v3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
   [![RustyNNUE CI](https://github.com/Svetlozarko/RustyNNUE/actions/workflows/ci.yml/badge.svg)](https://github.com/Svetlozarko/RustyNNUE/actions/workflows/ci.yml)
   [![Release](https://img.shields.io/github/v/release/Svetlozarko/RustyNNUE)](https://github.com/Svetlozarko/RustyNNUE/releases/latest)
-  [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/Svetlozarko)
 
 </div>
 
@@ -26,13 +25,33 @@ ratings and are converted to the CCRL 40/15 scale.
 
 | Network     | Games | CCRL 40/15 estimate      | Plain fit          |
 |:------------|------:|:-------------------------|:-------------------|
-| `net8`      | 1,296 | **3572** (3558–3593)     | 3635 (3621–3647)   |
+| `net8`      | 2,191 | **3556** (3551–3562)     | 3583 (3575–3593)   |
 | `net7rwx`   | 1,944 | 3520 (3513–3529)         | 3567 (3557–3576)   |
 | `net7r`     | 1,331 | 3514 (3504–3527)         | 3552 (3541–3565)   |
 | `net4`      |   648 | 3428 (3417–3437)         | 3417 (3398–3436)   |
 | `net2`      |   634 | 3326                     | 3313 (3293–3331)   |
 
-Ranges are 95 % intervals. Results of `net8` against each opponent (144 games each):
+Ranges are 95 % intervals. `net8` played two gauntlets, and its estimate fits both together:
+1,291 games against the first set of nine engines below and 900 games against nine stronger
+ones, from Seer 2.8.0 (3542) to Stockfish 19 (3629). The first gauntlet on its own gave 3572
+(3558–3593), 16 points higher. The older networks were rated against the first set only, so
+their estimates are probably a little high as well.
+
+Results of `net8` against the stronger engines (about 100 games each):
+
+| Opponent          | CCRL 40/15 | Wins | Draws | Losses | Score  |
+|:------------------|-----------:|-----:|------:|-------:|-------:|
+| Stockfish 19      | 3629       |    1 |    47 |     51 | 24.7 % |
+| Reckless 0.9.0    | 3621       |    2 |    53 |     45 | 28.5 % |
+| Viridithas 20.0.0 | 3610       |    1 |    59 |     40 | 30.5 % |
+| Obsidian 16.0     | 3604       |    6 |    57 |     37 | 34.5 % |
+| Berserk 14        | 3601       |   10 |    55 |     35 | 37.5 % |
+| Halogen 16        | 3592       |   16 |    72 |     12 | 52.0 % |
+| Clover 9.1        | 3585       |   11 |    58 |     31 | 40.0 % |
+| Starzix 6.0       | 3564       |   23 |    62 |     15 | 54.0 % |
+| Seer 2.8.0        | 3542       |   28 |    63 |     10 | 58.9 % |
+
+Results of `net8` against the first set of engines (144 games each):
 
 | Opponent         | CCRL 40/15 | Wins | Draws | Losses | Score  |
 |:-----------------|-----------:|-----:|------:|-------:|-------:|
@@ -55,13 +74,16 @@ against `net7L`, the network of RustyNNUE 6.9, which had scored +41.6 ± 6.6 aga
 ### Testing conditions
 
 - **Hardware:** `net8`, `net4` and `net2` played on a laptop with an AMD Ryzen 7 5800H (8 cores),
-  8 games at a time for `net8` and 7 for the others (`net2` against a slightly different set of
-  eight opponents). `net7rwx` and `net7r` played on a Google Cloud Tau T2D virtual machine with
-  16 AMD EPYC cores, 15 games at a time. One thread per engine in every gauntlet.
+  8 games at a time for `net8`'s first gauntlet, 6 for its second and 7 for the others (`net2`
+  against a slightly different set of eight opponents). `net7rwx` and `net7r` played on a Google
+  Cloud Tau T2D virtual machine with 16 AMD EPYC cores, 15 games at a time. One thread per engine in every gauntlet.
 - **Games:** [fastchess](https://github.com/Disservin/fastchess) gauntlet at 40 moves in 20
   seconds (repeating), 64 MB hash, 5-man Syzygy tablebases, balanced openings (within 50 cp)
   played with both colours, PGO builds of RustyNNUE and the official release versions of the
-  opponents.
+  opponents. In both `net8` gauntlets each opponent met only 8 of the openings, repeated, because
+  the round count shared a factor with the number of opponents
+  ([#27](https://github.com/Svetlozarko/RustyNNUE/issues/27)). Resampling the results by opening
+  instead of by game gives the same ranges.
 - **Conversion:** the plain fit is the rating whose expected scores match the results. Fast
   games stretch the Elo gaps between engines, so the estimate also fits that stretch against
   the opponents' own CCRL ratings, which maps the result onto the 40/15 scale.
@@ -168,7 +190,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks and how to test a change, 
 [code of conduct](CODE_OF_CONDUCT.md). Report security problems privately as described in the
 [security policy](SECURITY.md).
 
+The public history starts at RustyNNUE 6.9; earlier development happened in a private repository.
+
 ## Sponsoring
+
+[![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/Svetlozarko)
 
 Every dollar donated through [GitHub Sponsors](https://github.com/sponsors/Svetlozarko) goes to
 hardware: the computing time that generates more self-play data and trains and tests stronger

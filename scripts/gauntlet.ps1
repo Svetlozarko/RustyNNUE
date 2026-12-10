@@ -76,6 +76,14 @@ if (-not $ReportOnly) {
         $fcArgs += @("-engine", "cmd=$((Resolve-Path $o.cmd).Path)", "name=$($o.name)")
         if ($o.options) { $fcArgs += @($o.options -split '\s+' | Where-Object { $_ }) }
     }
+    # fastchess loads only -rounds openings and deals them out by game-pair number, while the
+    # opponent is the pair number modulo the opponent count. When the two share a factor, each
+    # opponent sees only a few openings over and over (72 rounds against 9 opponents: 8 openings
+    # each). The next round count coprime to the opponent count gives every opponent all of them.
+    $gcd = { param($x, $y) while ($y -ne 0) { $x, $y = $y, ($x % $y) }; $x }
+    $asked = $Rounds
+    while ((& $gcd $Rounds $opps.Count) -ne 1) { $Rounds++ }
+    if ($Rounds -ne $asked) { Write-Host "rounds: $asked shares a factor with $($opps.Count) opponents, using $Rounds so every opponent gets every opening" }
     $each = @("-each", "proto=uci", "tc=$Tc", "option.Threads=1", "option.Hash=64")
     if ($TimeMargin -gt 0) { $each += "timemargin=$TimeMargin" }
     $fcArgs += $each + @(
