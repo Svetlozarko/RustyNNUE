@@ -1551,6 +1551,28 @@ mod tests {
         }
     }
 
+    /// #21: after a double push the ep square must be recorded only when some capture onto it is
+    /// legal. A pinned capturer makes every ep capture illegal, and a hashed ep right without a
+    /// legal move behind it splits the hash key of otherwise identical positions.
+    #[test]
+    fn ep_square_requires_a_legal_capturer() {
+        // The black f4 pawn could take on g3, but it is pinned on the f-file by the rook f1
+        // against the king f6: fxg3 e.p. would expose the king, so the ep right must not be
+        // recorded (nor hashed).
+        let mut pinned = Board::from_fen("8/8/5k2/8/5p2/8/6PP/5R1K w - - 0 1").unwrap();
+        let g4 = pinned.gen_legal().as_slice().iter().copied().find(|m| pinned.mailbox[m.from()] as usize % 6 == PAWN && m.to() == 30).expect("g2g4 must be generated");
+        pinned.make_move(g4);
+        assert_eq!(pinned.ep, NO_SQ, "pinned f4 pawn must not grant an ep square");
+        let fresh = Board::from_fen("8/8/5k2/8/5pP1/8/7P/5R1K b - - 0 1").unwrap();
+        assert_eq!(pinned.h.key, fresh.h.key, "position with an unplayable ep right must hash like the same position without it");
+
+        // Same shape with the king off the pin line: the ep right must still be recorded.
+        let mut free = Board::from_fen("8/8/4k3/8/5p2/8/6PP/5R1K w - - 0 1").unwrap();
+        let g4 = free.gen_legal().as_slice().iter().copied().find(|m| free.mailbox[m.from()] as usize % 6 == PAWN && m.to() == 30).expect("g2g4 must be generated");
+        free.make_move(g4);
+        assert_ne!(free.ep, NO_SQ, "legal fxg3 must keep the ep square recorded");
+    }
+
     #[test]
     fn pseudo_legal_rejects_garbage() {
         let b = Board::from_fen(KIWIPETE).unwrap();
@@ -7181,13 +7203,13 @@ mod tests {
         if HIDDEN_SIZE == 1024 {
             let d = NetArch::default();
             let nets = [
-                (d, 4_091_119u64),
-                (NetArch { act: Activation::SCReLU, ..d }, 3_056_145),
-                (NetArch { act: Activation::Dual, ..d }, 2_091_604),
+                (d, 4_022_069u64),
+                (NetArch { act: Activation::SCReLU, ..d }, 3_149_935),
+                (NetArch { act: Activation::Dual, ..d }, 2_080_475),
                 (NetArch { pawns: true, ..d }, 3_292_644),
                 (NetArch { threats: true, ..d }, 2_676_471),
-                (NetArch { threats: true, pawns: true, ..d }, 2_958_174),
-                (NetArch { threats: true, pawns: true, act: Activation::Dual, scheme: BucketScheme::PieceCountQueen, tdrop: 0, xw: 0 }, 2_346_564),
+                (NetArch { threats: true, pawns: true, ..d }, 2_614_243),
+                (NetArch { threats: true, pawns: true, act: Activation::Dual, scheme: BucketScheme::PieceCountQueen, tdrop: 0, xw: 0 }, 2_266_976),
             ];
             for (arch, nodes) in nets {
                 let ev = Evaluator::Nnue(Arc::new(QuantizedNet::from_f32(&NeuralNet::new_random_arch(arch))));
