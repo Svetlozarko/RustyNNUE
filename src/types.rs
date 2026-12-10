@@ -155,6 +155,24 @@ pub(crate) fn parse_chess(fen: &str) -> Option<Chess> {
     f.clone().into_position::<Chess>(CastlingMode::Standard).ok().or_else(|| f.into_position::<Chess>(CastlingMode::Chess960).ok())
 }
 
+/// A FEN that `parse_chess` rejects only for castling rights or an en passant square that don't
+/// fit the board (hand-made FENs, some EPD files), rewritten without them: the position the GUI
+/// means, read the way Stockfish reads it (#13). Castling rights are dropped only when dropping
+/// the en passant square isn't enough, and only the rights that don't fit. `chess960` tries
+/// Chess960 castling first. None if the FEN is invalid for any other reason.
+pub(crate) fn repair_fen(fen: &str, chess960: bool) -> Option<String> {
+    use shakmaty::{EnPassantMode, PositionError};
+    let f = fen.parse::<Fen>().ok()?;
+    let modes = if chess960 { [CastlingMode::Chess960, CastlingMode::Standard] } else { [CastlingMode::Standard, CastlingMode::Chess960] };
+    let read = |mode, castling: bool| {
+        let pos = f.clone().into_position::<Chess>(mode);
+        let pos = if castling { pos.or_else(PositionError::ignore_invalid_castling_rights) } else { pos };
+        pos.or_else(PositionError::ignore_invalid_ep_square).ok()
+    };
+    let pos = modes.iter().find_map(|&m| read(m, false)).or_else(|| modes.iter().find_map(|&m| read(m, true)))?;
+    Some(Fen::from_position(pos, EnPassantMode::Legal).to_string())
+}
+
 /// Algebraic name of a square (a1 .. h8).
 pub(crate) fn sq_name(s: usize) -> String {
     format!("{}{}", (b'a' + (s % 8) as u8) as char, s / 8 + 1)

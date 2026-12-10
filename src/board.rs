@@ -715,8 +715,23 @@ impl Board {
         self.role_bb(KNIGHT) == 0 && (bishops & LIGHT_SQUARES == 0 || bishops & !LIGHT_SQUARES == 0)
     }
 
+    /// The legal move `s` names in this position's notation (see `move_to_uci`). A castling move
+    /// in the other notation (`e1h1` in standard chess, `e1g1` in Chess960) and upper-case
+    /// promotion letters are accepted too when nothing else matches, since some GUIs send them.
     pub(crate) fn parse_uci(&self, s: &str) -> Option<Mv> {
-        self.gen_legal().as_slice().iter().copied().find(|&m| self.move_to_uci(m) == s)
+        let moves = self.gen_legal();
+        let moves = moves.as_slice();
+        moves.iter().copied().find(|&m| self.move_to_uci(m) == s).or_else(|| {
+            let s = s.to_ascii_lowercase();
+            moves.iter().copied().find(|&m| {
+                if m.is_castle() {
+                    let (rf, _) = self.castle_squares(self.stm, m.flag());
+                    s == m.to_uci() || s == format!("{}{}", sq_name(m.from()), sq_name(rf))
+                } else {
+                    s == m.to_uci()
+                }
+            })
+        })
     }
 
     /// UCI notation of `m` in this position: castling as king-takes-rook (`e1h1`) when

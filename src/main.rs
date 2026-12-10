@@ -436,14 +436,35 @@ fn apply_param_option(p: &mut SearchParams, name: &str, value: &str) -> Result<b
 
 /// `position startpos|fen <fen> [moves ...]`; `chess960` selects the castling notation of the
 /// moves (king-takes-rook) and of FEN output.
-/// `position ...`: the position, its game hashes, and the square the last move captured on.
-fn parse_position(tokens: &[&str], chess960: bool) -> Result<(Board, Vec<u64>, Option<usize>), String> {
+/// A `position` command: the position, its game hashes, the square the last move captured on,
+/// and notes for the GUI.
+struct ParsedPosition {
+    board: Board,
+    hashes: Vec<u64>,
+    capture_sq: Option<usize>,
+    notes: Vec<String>,
+}
+
+/// `position ...`. A FEN with castling rights or an en passant square that don't fit the board
+/// is read without them (#13). The moves are played up to the first one that isn't legal, as
+/// Stockfish does, so the engine never keeps the previous command's position (#8). Only a FEN
+/// that can't be read at all is an error.
+fn parse_position(tokens: &[&str], chess960: bool) -> Result<ParsedPosition, String> {
     let moves_idx = tokens.iter().position(|&t| t == "moves");
+    let mut notes = Vec::new();
     let mut pos = match tokens.get(1) {
         Some(&"startpos") => Board::startpos(),
         Some(&"fen") => {
             let fen = tokens.get(2..moves_idx.unwrap_or(tokens.len())).unwrap_or(&[]).join(" ");
-            board_from_fen_checked(&fen).ok_or_else(|| format!("invalid FEN '{}'", fen))?
+            match board_from_fen_checked(&fen) {
+                Some(b) => b,
+                None => {
+                    let fixed = repair_fen(&fen, chess960).and_then(|f| board_from_fen_checked(&f).map(|b| (f, b)));
+                    let (fixed, b) = fixed.ok_or_else(|| format!("invalid FEN '{}'", fen))?;
+                    notes.push(format!("FEN '{}' read as '{}' (castling rights or en passant square that don't fit the board dropped)", fen, fixed));
+                    b
+                }
+            }
         }
         _ => return Err("expected 'startpos' or 'fen'".to_string()),
     };
@@ -451,14 +472,18 @@ fn parse_position(tokens: &[&str], chess960: bool) -> Result<(Board, Vec<u64>, O
     let mut hashes = vec![pos.h.key];
     let mut capture_sq = None;
     if let Some(mi) = moves_idx {
-        for s in &tokens[mi + 1..] {
-            let m = pos.parse_uci(s).ok_or_else(|| format!("illegal move '{}'", s))?;
+        let moves = &tokens[mi + 1..];
+        for (i, s) in moves.iter().enumerate() {
+            let Some(m) = pos.parse_uci(s) else {
+                notes.push(format!("illegal move '{}' (move {} of {}): the position is the one before it, the rest is ignored", s, i + 1, moves.len()));
+                break;
+            };
             capture_sq = pos.captured_role(m).map(|_| m.to());
             pos.make_move(m);
             hashes.push(pos.h.key);
         }
     }
-    Ok((pos, hashes, capture_sq))
+    Ok(ParsedPosition { board: pos, hashes, capture_sq, notes })
 }
 
 /// `spsa [group]`: OpenBench SPSA lines for one parameter group (default `all`).
@@ -595,10 +620,11 @@ impl Engine {
             "position" => {
                 self.controller.stop_and_wait(true);
                 match parse_position(tokens, self.opts.chess960) {
-                    Ok((p, h, c)) => {
-                        self.pos = p;
-                        self.game_hashes = h;
-                        self.last_capture = c;
+                    Ok(p) => {
+                        self.pos = p.board;
+                        self.game_hashes = p.hashes;
+                        self.last_capture = p.capture_sq;
+                        p.notes.iter().for_each(|n| println!("info string position: {}", n));
                     }
                     Err(e) => println!("info string position error: {}", e),
                 }
@@ -1481,7 +1507,8 @@ mod tests {
         k960.chess960 = true;
         assert_eq!(k960.move_to_uci(oo), "e1h1");
         assert_eq!(k960.parse_uci("e1h1"), Some(oo));
-        assert_eq!(k960.parse_uci("e1g1"), None);
+        // GUIs that send the other castling notation are understood too (#8).
+        assert_eq!((k960.parse_uci("e1g1"), k.parse_uci("e1h1")), (Some(oo), Some(oo)));
         s.chess960 = true;
         assert!(s.to_fen().contains(" w HAha - "));
         // A king already on its castling square: the move is encoded from == to.
@@ -1493,9 +1520,10 @@ mod tests {
         c.make_move(oo);
         assert_eq!((c.mailbox[6] as usize, c.mailbox[5] as usize, c.mailbox[7]), (KING, ROOK, NO_PIECE));
         // UCI: position with UCI_Chess960 notation.
-        let (p, h, _) = parse_position(&["position", "fen", "1r4kr/8/8/8/8/8/8/1R4KR", "w", "BHbh", "-", "0", "1", "moves", "g1h1"], true).unwrap();
-        assert_eq!((p.mailbox[6] as usize, p.mailbox[5] as usize, h.len()), (KING, ROOK, 2));
-        assert!(parse_position(&["position", "fen", "1r4kr/8/8/8/8/8/8/1R4KR", "w", "BHbh", "-", "0", "1", "moves", "g1h1"], false).is_err());
+        let p = parse_position(&["position", "fen", "1r4kr/8/8/8/8/8/8/1R4KR", "w", "BHbh", "-", "0", "1", "moves", "g1h1"], true).unwrap();
+        assert_eq!((p.board.mailbox[6] as usize, p.board.mailbox[5] as usize, p.hashes.len(), p.notes.len()), (KING, ROOK, 2, 0));
+        let q = parse_position(&["position", "fen", "1r4kr/8/8/8/8/8/8/1R4KR", "w", "BHbh", "-", "0", "1", "moves", "g1h1"], false).unwrap();
+        assert_eq!((q.board.mailbox, q.hashes), (p.board.mailbox, p.hashes), "king-takes-rook castling without UCI_Chess960");
     }
 
     #[test]
@@ -6247,9 +6275,42 @@ mod tests {
         assert!(NeuralNet::average(&[]).is_none());
     }
 
+    /// #13: FENs whose castling rights or en passant square don't fit the board are read without
+    /// them; #8: the moves are played up to the first illegal one. Either way the engine never
+    /// searches the previous command's position.
+    #[test]
+    fn position_repairs_fens_and_stops_at_an_illegal_move() {
+        let parse = |s: &str| parse_position(&s.split_whitespace().collect::<Vec<_>>(), false);
+        for (fen, read_as) in [
+            ("4k3/8/8/8/8/8/8/R3K2R w Kk - 0 1", "4k3/8/8/8/8/8/8/R3K2R w K - 0 1"),
+            ("4k3/8/8/8/8/8/8/4K3 w KQkq - 0 1", "4k3/8/8/8/8/8/8/4K3 w - - 0 1"),
+            ("r3k3/8/8/8/8/8/8/4K2R w KQkq - 0 1", "r3k3/8/8/8/8/8/8/4K2R w Kq - 0 1"),
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq e3 0 1", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"),
+            ("4k3/8/8/8/8/8/8/R3K2R w KQ e6 0 1", "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1"),
+        ] {
+            let p = parse(&format!("position fen {}", fen)).unwrap_or_else(|e| panic!("{}: {}", fen, e));
+            let want = Board::from_fen(read_as).unwrap();
+            assert_eq!((p.board.to_fen(), p.hashes, p.notes.len()), (want.to_fen(), vec![want.h.key], 1), "{}", fen);
+        }
+        // a FEN that fits needs no note; one that can't be read at all is still an error
+        assert!(parse("position fen rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1").unwrap().notes.is_empty());
+        assert!(parse("position fen 8/8/8/8/8/8/8/8 w - - 0 1").is_err());
+        // the issue's reproduction: e1e3 is illegal, so the position is the one after 1. e4 e5
+        let p = parse("position startpos moves e2e4 e7e5 e1e3").unwrap();
+        let want = parse("position startpos moves e2e4 e7e5").unwrap().board;
+        assert_eq!((p.board.h.key, p.hashes.len(), p.notes.len()), (want.h.key, 3, 1));
+        let mut engine = Engine::new(1, false);
+        engine.handle(&["position", "startpos", "moves", "e2e4"]);
+        engine.handle(&["position", "fen", "4k3/8/8/8/8/8/8/R3K2R", "w", "Kk", "-", "0", "1"]);
+        assert_eq!(engine.pos.to_fen(), "4k3/8/8/8/8/8/8/R3K2R w K - 0 1", "not the position after 1. e4");
+        // upper-case promotion letters, as some GUIs send them
+        let p = parse("position fen 7k/4P3/8/8/8/8/8/4K3 w - - 0 1 moves e7e8Q").unwrap();
+        assert_eq!((p.board.to_fen().split(' ').next().unwrap(), p.notes.len()), ("4Q2k/8/8/8/8/8/8/4K3", 0));
+    }
+
     #[test]
     fn position_reports_the_last_capture_square() {
-        let cap = |s: &str| parse_position(&s.split_whitespace().collect::<Vec<_>>(), false).unwrap().2;
+        let cap = |s: &str| parse_position(&s.split_whitespace().collect::<Vec<_>>(), false).unwrap().capture_sq;
         assert_eq!(cap("position startpos"), None);
         assert_eq!(cap("position startpos moves e2e4 d7d5"), None);
         assert_eq!(cap("position startpos moves e2e4 d7d5 e4d5"), Some(35), "exd5 captured on d5");
