@@ -586,12 +586,19 @@ impl Engine {
         );
     }
 
-    /// Swaps in a new network (trained, imported or loaded) and drops every cached state.
-    fn use_net(&mut self, net: NeuralNet, what: &str) {
-        self.evaluator = Evaluator::Nnue(Arc::new(QuantizedNet::from_f32(&net)));
-        self.net_f32 = Some(net);
+    /// Swaps in another evaluation and drops everything cached from the old one: the threads'
+    /// Finny tables and histories, and the static evals in the hash table.
+    fn set_evaluator(&mut self, net: Option<NeuralNet>, evaluator: Evaluator) {
+        self.net_f32 = net;
+        self.evaluator = evaluator;
         self.controller.clear_contexts();
         self.tt.clear();
+    }
+
+    /// Swaps in a trained or imported network.
+    fn use_net(&mut self, net: NeuralNet, what: &str) {
+        let evaluator = Evaluator::Nnue(Arc::new(QuantizedNet::from_f32(&net)));
+        self.set_evaluator(Some(net), evaluator);
         println!("info string now using the {} network", what);
     }
 
@@ -1121,7 +1128,7 @@ impl Engine {
                 let epochs = tokens.get(2).and_then(|s| s.parse().ok()).unwrap_or(300usize);
                 if let Some(p) = run_texel_tuning(n, epochs) {
                     if let Evaluator::Classical(_) = self.evaluator {
-                        self.evaluator = Evaluator::Classical(Arc::new(p));
+                        self.set_evaluator(None, Evaluator::Classical(Arc::new(p)));
                         println!("info string classical evaluation now uses tuned parameters");
                     } else {
                         println!("info string tuned parameters saved; they apply when no network is loaded");
@@ -1201,10 +1208,8 @@ impl Engine {
             }
             "evalfile" => {
                 self.opts.eval_file = value.clone();
-                let (n, e) = load_evaluator(&self.opts.eval_file);
-                self.net_f32 = n;
-                self.evaluator = e;
-                self.controller.clear_contexts(); // Finny tables cache the old network
+                let (net, evaluator) = load_evaluator(&self.opts.eval_file);
+                self.set_evaluator(net, evaluator);
             }
             "tune" => self.opts.tune = value.eq_ignore_ascii_case("true"),
             _ => {}
@@ -1615,6 +1620,27 @@ mod tests {
         assert!(net(&pb, &[]) == tb, "without an embedded network the file is loaded");
         assert!(net(&broken, &[]).is_none() && net(&missing, &[]).is_none(), "without one, a broken or missing file is classical");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// #14: a new EvalFile drops the static evals the old network left in the hash table, so the
+    /// first search after the switch visits the same nodes as in a newly started engine.
+    #[test]
+    fn evalfile_drops_the_old_evals_in_the_hash() {
+        let missing = std::env::temp_dir().join(format!("rusty_no_such_net_{}.bin", std::process::id()));
+        let set_net = |e: &mut Engine| e.handle(&["setoption", "name", "EvalFile", "value", &missing.to_string_lossy()]);
+        let search = |e: &mut Engine| {
+            e.handle(&["go", "depth", "8"]);
+            e.controller.last_nodes() // waits for the search to finish
+        };
+        let hash_is_empty = |e: &Engine| (0..e.tt.len()).all(|i| e.tt.cluster_data(i).iter().all(|&d| d == 0));
+        let mut engine = Engine::new(1, false);
+        engine.handle(&["setoption", "name", "Hash", "value", "1"]);
+        set_net(&mut engine);
+        let fresh = search(&mut engine);
+        assert!(fresh > 0 && !hash_is_empty(&engine), "the search fills the hash table");
+        set_net(&mut engine);
+        assert!(hash_is_empty(&engine), "no evals of the old network are left");
+        assert_eq!(search(&mut engine), fresh);
     }
 
     #[test]
