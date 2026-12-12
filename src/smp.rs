@@ -471,13 +471,23 @@ pub(crate) struct SearchController {
     pub(crate) spread: bool,
     /// S1: correction tables shared by the threads of every search (`corr_shared`).
     pub(crate) corr: Arc<SharedCorr>,
+    /// A `go` in a position with no legal moves whose `bestmove 0000` is still due.
+    pub(crate) held: Option<HeldNullMove>,
+}
+
+/// What releases a held `bestmove 0000`: `stop` always does, `ponderhit` only outside
+/// `go infinite`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeldNullMove {
+    UntilStop,
+    UntilPonderhit,
 }
 
 impl SearchController {
     pub(crate) fn new(threads: usize, out: OutputSink) -> Self {
         let signals = Arc::new(SearchSignals::new(false));
         signals.stop.store(true, Ordering::Relaxed);
-        Self { pool: WorkerPool::new(threads, false, Arc::clone(&out)), signals, out, spread: false, corr: Arc::new(SharedCorr::new()) }
+        Self { pool: WorkerPool::new(threads, false, Arc::clone(&out)), signals, out, spread: false, corr: Arc::new(SharedCorr::new()), held: None }
     }
 
     pub(crate) fn threads(&self) -> usize {
@@ -508,7 +518,15 @@ impl SearchController {
         sh.shared_corr = Some(Arc::clone(&self.corr));
         let allowed = root_moves_for(&sh, &root, Some(&self.out), root_tb_deadline(&sh, &limits));
         if allowed.is_empty() {
-            (self.out)("bestmove 0000");
+            // Nothing to search, but UCI still forbids `bestmove` in `go infinite` before `stop`
+            // and while pondering before `ponderhit` / `stop` (see `worker_loop`).
+            if limits.infinite {
+                self.held = Some(HeldNullMove::UntilStop);
+            } else if sh.signals.ponder.load(Ordering::Acquire) {
+                self.held = Some(HeldNullMove::UntilPonderhit);
+            } else {
+                (self.out)("bestmove 0000");
+            }
             return;
         }
         sh.tt.new_search();
@@ -519,6 +537,9 @@ impl SearchController {
     /// Stops any running search and waits until it has fully finished. `silent` suppresses its
     /// `bestmove` output (a new `go`/`position`/`ucinewgame`/`quit` tears the search down).
     pub(crate) fn stop_and_wait(&mut self, silent: bool) {
+        if self.held.take().is_some() && !silent {
+            (self.out)("bestmove 0000");
+        }
         if self.pool.is_busy() {
             if silent {
                 self.signals.silent.store(true, Ordering::Release);
@@ -530,7 +551,11 @@ impl SearchController {
         self.pool.wait_idle();
     }
 
-    pub(crate) fn ponderhit(&self) {
+    pub(crate) fn ponderhit(&mut self) {
+        if self.held == Some(HeldNullMove::UntilPonderhit) {
+            self.held = None;
+            (self.out)("bestmove 0000");
+        }
         self.signals.timing.record_ponderhit();
         self.signals.ponder.store(false, Ordering::Release);
         self.signals.notify();

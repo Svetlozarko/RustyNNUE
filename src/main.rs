@@ -2481,6 +2481,57 @@ mod tests {
         assert_eq!(lines.lock().unwrap().last().map(String::as_str), Some("bestmove 0000"));
     }
 
+    /// #17: with no legal moves there is nothing to search, but `bestmove` still has to wait for
+    /// `stop` under `go infinite` and for `ponderhit` (or `stop`) under `go ponder`.
+    #[test]
+    fn no_legal_moves_bestmove_waits_for_stop_or_ponderhit() {
+        let (sink, lines) = collecting_sink();
+        let tt = Arc::new(TranspositionTable::new(1));
+        let tune = Tunables::defaults();
+        let mut ctl = SearchController::new(1, sink);
+        let shared = |ponder: bool| SharedState::new(Arc::clone(&tt), classical(), None, Arc::new(SearchSignals::new(ponder)), Arc::clone(&tune));
+        let timed = SearchLimits { print_info: false, ..SearchLimits::depth(4) };
+        let inf = SearchLimits { infinite: true, ..timed.clone() };
+        let mated = Board::from_fen("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1").unwrap();
+        let stalemated = Board::from_fen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1").unwrap();
+        let mut want = 0;
+        for root in [mated, stalemated] {
+            assert!(root.gen_legal().as_slice().is_empty());
+            let go = |ctl: &mut SearchController, ponder: bool, l: &SearchLimits| ctl.go(shared(ponder), root, vec![root.h.key], l.clone());
+            // a plain go answers at once, and a later stop adds nothing
+            go(&mut ctl, false, &timed);
+            want += 1;
+            assert_eq!(bestmoves(&lines), want);
+            ctl.stop_and_wait(false);
+            assert_eq!(bestmoves(&lines), want);
+            // go infinite: only stop releases it, once
+            go(&mut ctl, false, &inf);
+            ctl.ponderhit();
+            assert_eq!(bestmoves(&lines), want, "no bestmove during go infinite");
+            ctl.stop_and_wait(false);
+            ctl.stop_and_wait(false);
+            want += 1;
+            assert_eq!(bestmoves(&lines), want);
+            // go ponder: ponderhit releases it, and so does stop
+            for hit in [true, false] {
+                go(&mut ctl, true, &timed);
+                assert_eq!(bestmoves(&lines), want, "no bestmove while pondering");
+                if hit {
+                    ctl.ponderhit();
+                }
+                ctl.stop_and_wait(false);
+                want += 1;
+                assert_eq!(bestmoves(&lines), want);
+            }
+            // a silent teardown (position, ucinewgame, a new go, quit) drops it
+            go(&mut ctl, false, &inf);
+            ctl.stop_and_wait(true);
+            ctl.stop_and_wait(false);
+            assert_eq!(bestmoves(&lines), want);
+        }
+        assert!(lines.lock().unwrap().iter().all(|l| l == "bestmove 0000"));
+    }
+
     #[test]
     fn multi_step_qat_training_reduces_loss() {
         // A small fixed dataset labelled by the classical evaluation.
