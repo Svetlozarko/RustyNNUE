@@ -2089,32 +2089,34 @@ impl Default for TrainConfig {
 
 impl TrainConfig {
     /// `train [epochs] [lambda] [fresh|resume|continue] [lr_max] [key=value ...]`; the 6.3
-    /// positional form keeps its meaning (defaults: 12 0.5 resume auto).
+    /// positional form keeps its meaning (defaults: 12 0.5 resume auto). The start words count
+    /// wherever they stand; a number after one that follows the epochs is the learning rate.
     pub(crate) fn parse(tokens: &[&str]) -> Result<Self, String> {
         let mut c = Self::default();
-        let pos: Vec<&str> = tokens.iter().skip(1).copied().filter(|t| !t.contains('=')).collect();
-        if let Some(e) = pos.first().and_then(|s| s.parse::<usize>().ok()) {
-            c.epochs = e.max(1);
-        }
-        if let Some(l) = pos.get(1).and_then(|s| s.parse::<f32>().ok()) {
-            c.lambda = l.clamp(0.0, 1.0);
-        }
-        for t in pos.iter().skip(2) {
-            match *t {
+        // The next number: 0 = epochs, 1 = lambda, 2 = learning rate.
+        let mut slot = 0;
+        for &t in tokens.iter().skip(1).filter(|t| !t.contains('=')) {
+            match t {
                 "fresh" => c.fresh = true,
                 "resume" => c.fresh = false,
                 "continue" => c.cont = true,
-                other => {
-                    if let Ok(v) = other.parse::<f32>() {
-                        if v.is_finite() && v > 0.0 {
-                            c.lr = Some(v.min(1e-1));
-                        }
+                _ => {
+                    let x = t.parse::<f32>().map_err(|_| format!("unknown train option '{}'", t))?;
+                    match slot {
+                        0 => c.epochs = t.parse::<usize>().map_err(|_| format!("bad value '{}' for epochs", t))?.max(1),
+                        1 if !x.is_nan() => c.lambda = x.clamp(0.0, 1.0),
+                        1 => return Err(format!("bad value '{}' for lambda", t)),
+                        2 if x.is_finite() && x > 0.0 => c.lr = Some(x.min(1e-1)),
+                        2 => return Err(format!("bad value '{}' for lr", t)),
+                        _ => return Err(format!("unexpected train value '{}'", t)),
                     }
+                    slot += 1;
+                    continue;
                 }
             }
-        }
-        if pos.first() == Some(&"continue") {
-            c.cont = true;
+            if slot > 0 {
+                slot = slot.max(2);
+            }
         }
         let kv: Vec<(&str, &str)> = tokens.iter().filter_map(|t| t.split_once('=')).collect();
         c.arch = NetArch::parse_options(&kv, c.arch)?;
@@ -2477,8 +2479,19 @@ pub(crate) fn load_checkpoint(path: &Path) -> io::Result<(TrainConfig, Trainer, 
         return Err(bad(format!("{} is not a v{} training checkpoint", path.display(), CKPT_VERSION)));
     }
     let args = String::from_utf8(get_bytes(&mut r)?).map_err(|e| bad(e.to_string()))?;
-    let toks: Vec<&str> = args.split_whitespace().collect();
-    let cfg = TrainConfig::parse(&toks).map_err(bad)?;
+    // The arguments are joined with spaces: a word without '=' after an option is the rest of a
+    // path with a space in it.
+    let mut toks: Vec<String> = Vec::new();
+    for w in args.split(' ') {
+        match toks.last_mut() {
+            Some(t) if t.contains('=') && !w.contains('=') => {
+                t.push(' ');
+                t.push_str(w);
+            }
+            _ => toks.push(w.to_string()),
+        }
+    }
+    let cfg = TrainConfig::parse(&toks.iter().map(String::as_str).collect::<Vec<_>>()).map_err(bad)?;
     let mut h = [0u32; NET_HEADER_WORDS];
     for x in &mut h {
         *x = get_u32(&mut r)?;

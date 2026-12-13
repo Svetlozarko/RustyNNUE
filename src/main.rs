@@ -5192,9 +5192,47 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// Issue #10: the start words count wherever they stand, and a word or number that is not
+    /// understood is an error instead of being dropped.
+    #[test]
+    fn train_words_are_recognised_anywhere_and_unknown_ones_rejected() {
+        let get = |line: &str| TrainConfig::parse(&line.split_whitespace().collect::<Vec<_>>()).map(|c| (c.epochs, c.lambda, c.fresh, c.cont, c.lr));
+        for (line, want) in [
+            ("train fresh", (12, 0.5, true, false, None)),
+            ("train 5 fresh", (5, 0.5, true, false, None)),
+            ("train 5 fresh 2e-4", (5, 0.5, true, false, Some(2e-4))),
+            ("train 5 0.9 fresh 2e-4", (5, 0.9, true, false, Some(2e-4))),
+            ("train fresh 5 0.9 2e-4", (5, 0.9, true, false, Some(2e-4))),
+            ("train 5 0.9 2e-4 fresh", (5, 0.9, true, false, Some(2e-4))),
+            ("train batch=64 5 val=10 fresh", (5, 0.5, true, false, None)),
+            ("train 5 resume", (5, 0.5, false, false, None)),
+            ("train 5 continue", (5, 0.5, false, true, None)),
+            ("train 5 0.9 continue", (5, 0.9, false, true, None)),
+        ] {
+            assert_eq!(get(line), Ok(want), "{}", line);
+        }
+        for (line, word) in [
+            ("train 12 0.9 frsh", "frsh"),
+            ("train frsh", "frsh"),
+            ("train 5 frsh 2e-4", "frsh"),
+            ("train 5.5 fresh", "5.5"),
+            ("train -3", "-3"),
+            ("train 5 nan", "nan"),
+            ("train 5 0.9 fresh 0", "0"),
+            ("train 5 0.9 fresh inf", "inf"),
+            ("train 5 0.9 fresh 2e-4 7", "7"),
+        ] {
+            let e = get(line).expect_err(line);
+            assert!(e.contains(&format!("'{}'", word)), "{}: {}", line, e);
+        }
+    }
+
     #[test]
     fn trainer_checkpoint_resume_is_bit_exact() {
-        let dir = scratch_dir("ckpt");
+        let root = scratch_dir("ckpt");
+        // A space in the paths: the checkpoint stores them in its space-separated arguments.
+        let dir = root.join("my nets");
+        fs::create_dir_all(&dir).unwrap();
         let recs = labelled_recs();
         let (a, b) = (dir.join("a.bin"), dir.join("b.bin"));
         write_recs(&a, DATA_VERSION, &recs[..recs.len() / 2]);
@@ -5220,7 +5258,7 @@ mod tests {
         assert_eq!(fs::read(&base("full").best_out).unwrap(), fs::read(&part.best_out).unwrap());
         // A checkpoint of another file is rejected cleanly.
         assert!(train_network(&TrainConfig { cont: true, ckpt: a.clone(), ..base("x") }, None).is_none());
-        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
