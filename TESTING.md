@@ -635,7 +635,7 @@ landed on a host throttled to 600-1500 MHz that benched 55 k instead of 1.8 M no
 **Rating-list readiness** (bench signatures unchanged: classical 611 987, net1 566 250):
 
 - OwnBook off by default; the Polyglot book is loaded only when it is switched on.
-- `EvalFile`, `BookFile` and the default `SyzygyPath` are also looked up next to the executable
+- `EvalFile`, `BookFile` and `SyzygyPath` are also looked up next to the executable
   (`resolve_data_path`) when they are relative and missing from the working directory.
 - A Hash that cannot be allocated is halved until it can (`ClusterArray::try_zeroed`).
 - `scripts\release.ps1`: x86-64-v3, x86-64-v3 without PEXT and baseline x86-64 Windows builds

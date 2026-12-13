@@ -546,7 +546,7 @@ impl Engine {
             chess960: false,
         };
         let params = SearchParams::default();
-        let syzygy = Syzygy::load(&resolve_data_path(&opts.syzygy_path));
+        let syzygy = Syzygy::load(&opts.syzygy_path);
         if let Some(s) = &syzygy {
             println!("info string Syzygy {}-man tablebases loaded from '{}'", s.max_pieces, opts.syzygy_path);
         }
@@ -1355,6 +1355,24 @@ mod tests {
         let abs = beside.to_string_lossy().into_owned();
         assert_eq!(resolve_data_path(&abs), abs);
         assert_eq!(resolve_data_path(""), "");
+    }
+
+    #[test]
+    fn syzygy_path_option_looks_next_to_the_executable() {
+        // Only the name and the size of a table file are checked until it is probed.
+        let exe_dir = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        let name = format!("rusty_syzygy_test_{}", std::process::id());
+        let beside = exe_dir.join(&name);
+        std::fs::create_dir_all(&beside).unwrap();
+        std::fs::write(beside.join("KQvK.rtbw"), [0u8; 16]).unwrap();
+        let mut e = Engine::new(1, false);
+        // Each directory of a list is looked up on its own.
+        let found = [name.clone(), format!("rusty_no_such_dir;{name}"), "rusty_no_such_dir".to_string()].map(|value| {
+            e.setoption(&["setoption", "name", "SyzygyPath", "value", &value]);
+            e.syzygy.as_ref().map(|s| s.max_pieces)
+        });
+        std::fs::remove_dir_all(&beside).unwrap();
+        assert_eq!(found, [Some(3), Some(3), None]);
     }
 
     #[test]

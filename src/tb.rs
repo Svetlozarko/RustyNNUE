@@ -13,7 +13,8 @@ pub(crate) struct Syzygy {
 }
 
 impl Syzygy {
-    /// Accepts one or more directories separated by ';' (or ':' on non-Windows).
+    /// Accepts one or more directories separated by ';' (or ':' on non-Windows); a relative one
+    /// missing from the working directory is also looked up next to the executable.
     pub(crate) fn load(path_list: &str) -> Option<Self> {
         Self::load_reader(path_list, std::env::var("RUSTY_TB_READ").as_deref() != Ok("pread"))
     }
@@ -24,8 +25,9 @@ impl Syzygy {
         let mut tb = new_tablebase(mapped);
         let seps: &[char] = if cfg!(windows) { &[';'] } else { &[';', ':'] };
         for dir in path_list.split(seps).map(str::trim).filter(|d| !d.is_empty()) {
-            if Path::new(dir).is_dir() {
-                let _ = tb.add_directory(dir);
+            let dir = resolve_data_path(dir);
+            if Path::new(&dir).is_dir() {
+                let _ = tb.add_directory(&dir);
             }
         }
         let max_pieces = tb.max_pieces();
