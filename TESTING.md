@@ -206,7 +206,8 @@ and unknown or invalid options now stop the command instead of being ignored.
 As in 6.4, plus the architecture option `tdrop=` for fresh nets (section 5) and the 6.7 / 6.8
 options below. Checkpoints record `tdrop`, the schedule, and `ft_clip` / `save_epochs` /
 `snap_dir` / `wdl_scale` / `loss_pow` when they are not the default (older checkpoints continue
-at the defaults). `threads=` is never stored: a continued run uses its own invocation's.
+at the defaults). `threads=` is never stored: a continued run uses its own invocation's. The start
+word is recognised wherever it stands; unknown words and bad numbers are errors.
 
 | Option | Default | Meaning |
 |---|---|---|
